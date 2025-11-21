@@ -1,0 +1,104 @@
+services:
+
+  traefik:
+    image: traefik:${TRAEFIK_VERSION:-3}
+    ports:
+      - "80:80"
+      - "443:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.rule=Host(`${FQDN_TRAEFIK:-traefik.test}`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.service=api@internal"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.tls=true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+    depends_on:
+      - nextcloud
+
+  nextcloud:
+    image: nextcloud
+    environment:
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_HOST=mariadb
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-nextcloud.rule=Host(`${FQDN_NEXTCLOUD:-nextcloud.test}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-nextcloud.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-nextcloud.tls=true"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-nextcloud.loadbalancer.server.port=80"
+    volumes:
+      - nextcloud_data:/var/www/html
+    depends_on:
+      - redis
+      - mariadb
+      - mailpit
+      - minio
+
+  mariadb:
+    image: mariadb:${MARIADB_VERSION}
+    command: --transaction-isolation=READ-COMMITTED
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MARIADB_AUTO_UPGRADE=true
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: [ "CMD", "healthcheck.sh", "--connect", "--innodb_initialized" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  redis:
+    image: redis:${REDIS_VERSION}
+    command: [ "redis-server", "--maxmemory", "2gb", "--maxmemory-policy", "allkeys-lru" ]
+    volumes:
+      - redis_data:/data
+
+  mailpit:
+    image: axllent/mailpit:${MAILPIT_VERSION:-latest}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-mailpit.rule=Host(`${FQDN_MAILPIT:-mailpit.test}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-mailpit.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-mailpit.tls=true"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-mailpit.loadbalancer.server.port=8025"
+
+  minio:
+    image: quay.io/minio/minio:${MINIO_VERSION:-latest}
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    expose:
+      - 9000
+      - 9001
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-web.rule=Host(`${FQDN_MINIO:-minio.test}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-web.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-web.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-web.service=${COMPOSE_PROJECT_NAME}-minio-web"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-minio-web.loadbalancer.server.port=9001"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-s3.rule=Host(`${FQDN_S3:-s3.minio.test}`) && PathPrefix(`/data`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-s3.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-s3.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-s3.service=${COMPOSE_PROJECT_NAME}-minio-s3"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}-minio-s3.loadbalancer.server.port=9000"
+
+volumes:
+  nextcloud_data:
+  mariadb_data:
+  redis_data:
+  minio_data:
