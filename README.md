@@ -1,17 +1,3 @@
-# nextcloud-docker
+# Nextcloud en Docker
 
-```
- _________________________________________
-/ The avocation of assessing the failures \
-| of better men can be turned into a      |
-| comfortable livelihood, providing you   |
-| back it up with a Ph.D.                 |
-|                                         |
-\ -- Nelson Algren, "Writers at Work"     /
- -----------------------------------------
-        \   ^__^
-         \  (oo)\_______
-            (__)\       )\/\
-                ||----w |
-                ||     ||
-```
+Configuración para arrancar [Nextcloud](https://nextcloud.com) en contenedores Docker.
